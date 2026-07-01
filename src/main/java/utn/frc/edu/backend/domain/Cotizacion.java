@@ -4,13 +4,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
+
 
 @Entity
 @Table(name = "COTIZACIONES")
@@ -22,4 +17,22 @@ public class Cotizacion {
 
     @Column(name = "TASA_CAMBIO", nullable = false)
     private Double tasaCambio;
+
+    public Cotizacion() {}
+    public Cotizacion(String moneda, Double tasaCambio) {
+        this.moneda = moneda;
+        this.tasaCambio = tasaCambio;
+    }
+    public String getMoneda() {
+        return moneda;
+    }
+    public void setMoneda(String moneda) {
+        this.moneda = moneda;
+    }
+    public Double getTasaCambio() {
+        return tasaCambio;
+    }
+    public void setTasaCambio(Double tasaCambio) {
+        this.tasaCambio = tasaCambio;
+    }
 }

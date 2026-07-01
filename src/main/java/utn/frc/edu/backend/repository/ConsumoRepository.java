@@ -1,42 +1,44 @@
 package utn.frc.edu.backend.repository;
 
+
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.NoResultException;
 import utn.frc.edu.backend.domain.Consumo;
-import utn.frc.edu.backend.domain.Cotizacion;
 import utn.frc.edu.backend.domain.Tarjeta;
 import utn.frc.edu.backend.util.JPAUtil;
 
 import java.util.List;
-import java.util.Optional;
 
 public class ConsumoRepository {
-    private TarjetaRepository tarjetaRepository =  new TarjetaRepository();
+    private EntityManager em;
+    private TarjetaRepository tarjetaRepository; // Solo declararlo acá
+
+    public ConsumoRepository(EntityManager em) {
+        this.em = em;
+        this.tarjetaRepository = new TarjetaRepository(em); // Inicializarlo ACÁ
+    }
+
 
     public List<Consumo> findByTarjetaAndPeriodo(Long idTarjeta, int anio, int mes) {
-        EntityManager em = JPAUtil.getEntityManager();
-        try {
-            String jpql = "SELECT c FROM Consumo c " +
-                    "WHERE c.tarjeta.id = :idTarjeta " +
-                    "AND c.anio = :anio " +
-                    "AND c.mes = :mes";
 
-            return em.createQuery(jpql, Consumo.class)
-                    .setParameter("idTarjeta", idTarjeta)
-                    .setParameter("anio", anio)
-                    .setParameter("mes", mes)
-                    .getResultList();
-        } finally {
-            em.close(); // Garantiza el cierre del EntityManager
-        }
+        String jpql = "SELECT c FROM Consumo c " +
+                "WHERE c.tarjeta.id = :idTarjeta " +
+                "AND c.anio = :anio " +
+                "AND c.mes = :mes";
+
+        return em.createQuery(jpql, Consumo.class)
+                .setParameter("idTarjeta", idTarjeta)
+                .setParameter("anio", anio)
+                .setParameter("mes", mes)
+                .getResultList();
     }
 
     public List<Consumo> findAllConsumo(){
-        EntityManager em = JPAUtil.getEntityManager();
         return em.createQuery("SELECT c FROM Consumo c", Consumo.class).getResultList();
     }
 
     public float sumarConsumos(Long idTarjeta, int mes) {
-        EntityManager em = JPAUtil.getEntityManager();
+
         try {
             String jpql = "SELECT SUM(c.monto) FROM Consumo c WHERE c.tarjeta.id = :idTarjeta AND c.mes = :mes";
 
@@ -49,9 +51,10 @@ public class ConsumoRepository {
                 return 0.0f;
             }
             return resultado.floatValue();
-        } finally {
-            em.close(); // Siempre cerramos el EntityManager
+        } catch (NoResultException e) {
+            throw new IllegalArgumentException("No existe el consumo con el id: " + idTarjeta);
         }
+
     }
 
     public Consumo agregarConsumo(Long idTarjeta, float monto, int dia, int mes, int anio, String rubro, String moneda){
@@ -75,5 +78,5 @@ public class ConsumoRepository {
         }
         return null;
     }
-
 }
+

@@ -1,32 +1,49 @@
 package utn.frc.edu.backend.repository;
 
+
+
 import jakarta.persistence.EntityManager;
 import utn.frc.edu.backend.domain.Consumo;
 import utn.frc.edu.backend.domain.Cotizacion;
 import utn.frc.edu.backend.domain.Liquidacion;
 import utn.frc.edu.backend.domain.Tarjeta;
+import utn.frc.edu.backend.dto.LiquidacionDTO;
 import utn.frc.edu.backend.util.JPAUtil;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.List;
 
+
 public class LiquidacionRepository {
 
-    private final ConsumoRepository consumoRepository = new ConsumoRepository();
-    private final CotizacionRepository cotizacionRepository = new CotizacionRepository();
-    private final TarjetaRepository tarjetaRepository = new TarjetaRepository();
+    private final ConsumoRepository consumoRepository;
+    private final CotizacionRepository cotizacionRepository;
+    private final TarjetaRepository tarjetaRepository;
 
-    public List<Tarjeta> getTarjetasSinLiquidacion(int anio, int mes) {
+
+    public LiquidacionRepository(ConsumoRepository consumoRepository, TarjetaRepository tarjetaRepository, CotizacionRepository cotizacionRepository) {
+        this.consumoRepository   = consumoRepository;
+        this.tarjetaRepository = tarjetaRepository;
+        this.cotizacionRepository = cotizacionRepository;
+
+    }
+    public LiquidacionRepository(){
+
+    }
+
+
+    public List<String> getLiquidacionesPendientes(int anio, int mes) {
         EntityManager em = JPAUtil.getEntityManager();
         try {
-            String jpql = "SELECT t FROM Tarjeta t " +
+            String jpql = "SELECT t.numero FROM Tarjeta t " +
                     "WHERE t.id NOT IN (" +
                     "   SELECT l.tarjeta.id FROM Liquidacion l " +
                     "   WHERE l.anio = :anio AND l.mes = :mes" +
                     ")";
-            return em.createQuery(jpql, Tarjeta.class)
+            return em.createQuery(jpql, String.class)
                     .setParameter("anio", anio)
                     .setParameter("mes", mes)
                     .getResultList();
@@ -36,20 +53,27 @@ public class LiquidacionRepository {
     }
 
     public Liquidacion addLiquidacion(Liquidacion liquidacion) {
-        EntityManager em = JPAUtil.getEntityManager();
+        EntityManager emLocal = JPAUtil.getEntityManager();
         try {
-            em.getTransaction().begin();
-            em.persist(liquidacion);
-            em.getTransaction().commit();
-            em.close();
+            emLocal.getTransaction().begin();
+            emLocal.persist(liquidacion);
+            emLocal.getTransaction().commit();
             return liquidacion;
+        } catch (Exception e) {
+            if (emLocal.getTransaction().isActive()) {
+                emLocal.getTransaction().rollback();
+            }
+            throw e;
         } finally {
-            em.getTransaction().rollback();
+            if (emLocal.isOpen()) {
+                emLocal.close();
+            }
         }
     }
 
 //------------------------------------------------------------------------------------------------------------
-    public Liquidacion crearLiquidacion(int anio, int mes, Tarjeta tarjeta) {
+    public LiquidacionDTO generarLiquidacion(long idTarjeta, int anio, int mes)  {
+        Tarjeta tarjeta = tarjetaRepository.getTarjeta(idTarjeta).orElseThrow();
         List<Consumo> consumos = consumoRepository.findByTarjetaAndPeriodo(tarjeta.getId(), anio, mes);
 
         float totalConsumos = 0.0f;
@@ -69,42 +93,49 @@ public class LiquidacionRepository {
                 switch (consumo.getRubro()) {
                     case "COMBUSTIBLE":
                         float descCombustible = montoEnARS * 0.15f;
+
                         totalDescuentos += Math.min(descCombustible, 750f);
                         break;
 
                     case "SUPERMERCADO":
-                        float descSuper = montoEnARS * 0.20f;
+                        float descSuper = montoEnARS * 0.2f;
                         totalDescuentos += Math.min(descSuper, 3000f);
+
                         break;
 
                     case "RESTAURANTES":
                         if (consumo.getDia() >= 10 && consumo.getDia() <= 15) {
                             totalDescuentos += montoEnARS * 0.25f;
+
                         }
                         break;
 
                     case "OTROS":
-                        totalImpuestos += montoEnARS * 0.12f;
+                        totalImpuestos += 0.12f;
                         break;
+
+
                 }
 
-                totalImpuestos += montoEnARS * 0.21f;
 
             } else {
 
-                totalImpuestos += montoEnARS * 0.075f;
+                totalImpuestos += 0.075f;
             }
         }
 
-
         float totalAPagar = totalConsumos + totalImpuestos - totalDescuentos;
-
+        totalAPagar = Math.round(totalAPagar * 100.0f) / 100.0f;
+        System.out.println("totalAPaeqweweqewqgar = " + totalAPagar);
         Liquidacion nuevaLiquidacion = new Liquidacion(
                 tarjeta, mes, anio, totalAPagar, totalConsumos, totalImpuestos, totalDescuentos
         );
 
         this.addLiquidacion(nuevaLiquidacion);
-        return nuevaLiquidacion;
+
+        LiquidacionDTO dto = new LiquidacionDTO(nuevaLiquidacion);
+        System.out.println("totalAPaeqweweqewqgar2⅔22222 = " + totalAPagar);
+        return dto;
     }
 
 //-----------------------------------------------------------------------------------------------------------------
@@ -118,8 +149,8 @@ public class LiquidacionRepository {
                 .map(consumo -> {
                     // A. Conversión de moneda
 
-                    Cotizacion cotizacion = cotizacionRepository.findById(consumo.getMoneda()).orElseThrow();
-                    float montoEnARS = (float) (consumo.getMonto() * cotizacion.getTasaCambio());
+                    Cotizacion cot = cotizacionRepository.findById(consumo.getMoneda()).orElseThrow();
+                    float montoEnARS = (float) (consumo.getMonto() * cot.getTasaCambio());
 
                     float impuestoParcial = 0.0f;
                     float descuentoParcial = 0.0f;
@@ -165,8 +196,7 @@ public class LiquidacionRepository {
     }
 
 //------------------------------------------------------------------------------------------------------------
-    public void procesarCsvLiquidaciones() {
-
+    public List<LiquidacionDTO> liquidarLote(String rutaArchivo) throws IOException {
 
         InputStream is = getClass().getResourceAsStream("/liquidaciones.csv");
 
@@ -176,11 +206,11 @@ public class LiquidacionRepository {
 
         try (BufferedReader br = new BufferedReader(new InputStreamReader(is))) {
 
-            br.lines()
+            return br.lines()
                     .skip(1)
-                    .forEach(linea -> {
+                    .map(linea -> {
 
-                        String[] datos = linea.split(",");
+                        String[] datos = linea.split(";");
 
                         Long idTarjeta = Long.parseLong(datos[0].trim());
                         int mes = Integer.parseInt(datos[1].trim());
@@ -189,16 +219,15 @@ public class LiquidacionRepository {
                         Tarjeta tarjeta = tarjetaRepository.getTarjeta(idTarjeta)
                                 .orElseThrow(() -> new RuntimeException("La tarjeta " + idTarjeta + " no existe."));
 
-                        Liquidacion nuevaLiq = crearLiquidacion(anio, mes, tarjeta);
-                        this.save(nuevaLiq);
+                        LiquidacionDTO nuevaLiq = generarLiquidacion(tarjeta.getId(), anio, mes );
+
 
                         System.out.println("Liquidacion exitosa para la tarjeta: " + idTarjeta
                                 + " | Total a Pagar: $" + nuevaLiq.getTotalAPagar());
-                    });
 
-        } catch (Exception e) {
-            System.err.println("Error procesando el archivo CSV: " + e.getMessage());
-            e.printStackTrace();
+                        return nuevaLiq;
+                    })
+                    .toList();
         }
     }
 
